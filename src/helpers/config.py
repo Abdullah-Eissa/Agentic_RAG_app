@@ -25,6 +25,7 @@ class Settings(BaseSettings):
     GEMENI_API_KEY: str = None
     TAVILY_API_KEY: str = None
     SCRAPGRAPH_API_KEY: str = None
+    HF_TOKEN: str = None
 
     GENERATION_MODEL_ID: str = None
     EMBEDDING_MODEL_ID: str = None

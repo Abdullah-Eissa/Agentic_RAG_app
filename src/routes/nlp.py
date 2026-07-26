@@ -4,7 +4,8 @@ from routes.schemes.nlp import PushRequest, SearchRequest
 from models.ProjectModel import ProjectModel
 from models.ChatHistoryModel import ChatHistoryModel
 from models.ChunkModel import ChunkModel
-from controllers import NLPController
+from models.AssetModel import AssetModel
+from controllers import NLPController, DataController, ProjectController
 from models import ResponseSignal
 from models.db_schemes import ChatHistory
 import json
@@ -19,26 +20,20 @@ nlp_router = APIRouter(
 
 @nlp_router.post("/index/push/{project_id}")
 async def index_project(request: Request, project_id: str, push_request: PushRequest):
+    do_reset = push_request.do_reset
+    threshold = push_request.search_threshold
 
-    project_model = await ProjectModel.create_instance(
-        db_client=request.app.db_client
-    )
+    project_model = await ProjectModel.create_instance(db_client=request.app.db_client)
+    chunk_model = await ChunkModel.create_instance(db_client=request.app.db_client)
+    asset_model = await AssetModel.create_instance(db_client=request.app.db_client)
+    
+    project = await project_model.get_project_or_create_one(project_id=project_id)
+    data_controller = DataController()
+    project_controller = ProjectController()
+    
+    project_dir = project_controller.get_project_path(project_id=project.project_id)
 
-    chunk_model = await ChunkModel.create_instance(
-        db_client=request.app.db_client
-    )
-
-    project = await project_model.get_project_or_create_one(
-        project_id=project_id
-    )
-
-    if not project:
-        return JSONResponse(
-            status_code=status.HTTP_400_BAD_REQUEST,
-            content={
-                "signal": ResponseSignal.PROJECT_NOT_FOUND_ERROR.value
-            }
-        )
+    deleted_files = await data_controller.sync_assets(project_id=project.project_id, project_dir=project_dir, asset_model=asset_model)
     
     nlp_controller = NLPController(
         vectordb_client=request.app.vectordb_client,
@@ -48,29 +43,26 @@ async def index_project(request: Request, project_id: str, push_request: PushReq
     )
 
     has_records = True
-    page_no = 1
-    inserted_items_count = 0
-    idx = 0
-
+    page_no, inserted_items_count = 1, 0
+    chunks_ids = []
+    
     while has_records:
+        # get chunks from postgres
         page_chunks = await chunk_model.get_poject_chunks(project_id=project.project_id, page_no=page_no)
+        
         if len(page_chunks):
             page_no += 1
         
         if not page_chunks or len(page_chunks) == 0:
             has_records = False
             break
-
-        chunks_ids =  list(range(idx, idx + len(page_chunks)))
-        idx += len(page_chunks)
         
-        is_inserted = nlp_controller.index_into_vector_db(
+        is_inserted, items_count, page_chunks_ids = nlp_controller.index_into_vector_db(
             project=project,
             chunks=page_chunks,
-            do_reset=push_request.do_reset,
-            chunks_ids=chunks_ids
+            do_reset=do_reset,
+            threshold=threshold
         )
-
         if not is_inserted:
             return JSONResponse(
                 status_code=status.HTTP_400_BAD_REQUEST,
@@ -78,13 +70,14 @@ async def index_project(request: Request, project_id: str, push_request: PushReq
                     "signal": ResponseSignal.INSERT_INTO_VECTORDB_ERROR.value
                 }
             )
-        
-        inserted_items_count += len(page_chunks)
-        
+        chunks_ids.extend(page_chunks_ids)
+        inserted_items_count += items_count
+    
     return JSONResponse(
         content={
-            "signal": ResponseSignal.INSERT_INTO_VECTORDB_SUCCESS.value,
-            "inserted_items_count": inserted_items_count
+            "signal": ResponseSignal.INSERT_INTO_VECTORDB_SUCCESS.value if inserted_items_count > 0 else ResponseSignal.ZERO_INSERTION_INTO_VECTORDB.value,
+            "inserted_items_count": inserted_items_count,
+            "chunks_ids": chunks_ids
         }
     )
 
@@ -92,13 +85,9 @@ async def index_project(request: Request, project_id: str, push_request: PushReq
 @nlp_router.get("/index/info/{project_id}")
 async def get_project_index_info(request: Request, project_id: str):
     
-    project_model = await ProjectModel.create_instance(
-        db_client=request.app.db_client
-    )
+    project_model = await ProjectModel.create_instance(db_client=request.app.db_client)
 
-    project = await project_model.get_project_or_create_one(
-        project_id=project_id
-    )
+    project = await project_model.get_project_or_create_one(project_id=project_id)
 
     nlp_controller = NLPController(
         vectordb_client=request.app.vectordb_client,
@@ -119,13 +108,8 @@ async def get_project_index_info(request: Request, project_id: str):
 @nlp_router.post("/index/search/{project_id}")
 async def search_index(request: Request, project_id: str, search_request: SearchRequest):
     
-    project_model = await ProjectModel.create_instance(
-        db_client=request.app.db_client
-    )
-
-    project = await project_model.get_project_or_create_one(
-        project_id=project_id
-    )
+    project_model = await ProjectModel.create_instance(db_client=request.app.db_client)
+    project = await project_model.get_project_or_create_one(project_id=project_id)
 
     nlp_controller = NLPController(
         vectordb_client=request.app.vectordb_client,
@@ -135,8 +119,10 @@ async def search_index(request: Request, project_id: str, search_request: Search
     )
 
     results = nlp_controller.search_vector_db_collection(
-        project=project, text=search_request.text, limit=search_request.limit, 
-        threshold=search_request.threshold
+        project=project,
+        text=search_request.text,
+        prefetch_limit=search_request.prefetch_limit,
+        rrf_limit=search_request.rrf_limit
     )
 
     if not results:
@@ -150,7 +136,7 @@ async def search_index(request: Request, project_id: str, search_request: Search
     return JSONResponse(
         content={
             "signal": ResponseSignal.VECTORDB_SEARCH_SUCCESS.value,
-            "results": [ result.dict()  for result in results ]
+            "results": [result.dict() for result in results]
         }
     )
 
@@ -158,17 +144,11 @@ async def search_index(request: Request, project_id: str, search_request: Search
 @nlp_router.post("/index/answer/{project_id}")
 async def answer_rag(request: Request, project_id: str, search_request: SearchRequest):
     
-    chat_history_model = await ChatHistoryModel.create_instance(
-        db_client=request.app.db_client
-    )
+    chat_history_model = await ChatHistoryModel.create_instance(db_client=request.app.db_client)
     
-    project_model = await ProjectModel.create_instance(
-        db_client=request.app.db_client
-    )
+    project_model = await ProjectModel.create_instance(db_client=request.app.db_client)
 
-    project = await project_model.get_project_or_create_one(
-        project_id=project_id
-    )
+    project = await project_model.get_project_or_create_one(project_id=project_id)
 
     nlp_controller = NLPController(
         vectordb_client=request.app.vectordb_client,
