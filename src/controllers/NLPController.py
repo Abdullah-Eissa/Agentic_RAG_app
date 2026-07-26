@@ -5,6 +5,8 @@ from models.ChatHistoryModel import ChatHistoryModel
 from stores.llm.LLMEnums import DocumentTypeEnum
 from typing import List
 import json
+from qdrant_client import models
+from fastembed import SparseTextEmbedding
 from .agents import GetCrews
 
 
@@ -18,6 +20,7 @@ class NLPController(BaseController):
         self.generation_client = generation_client
         self.embedding_client = embedding_client
         self.template_parser = template_parser
+        self.bm25_model = SparseTextEmbedding(model_name="Qdrant/bm25")
 
     def create_collection_name(self, project_id: int):
         return f"collection_{project_id}".strip()
@@ -35,58 +38,86 @@ class NLPController(BaseController):
         )
     
     def index_into_vector_db(self, project: Project, chunks: List[DataChunk],
-                                   chunks_ids: List[int], 
-                                   do_reset: bool = False):
-        
-        # step1: get collection name
+                                   do_reset: bool = False, threshold: float=0.5):
+        # Get collection name
         collection_name = self.create_collection_name(project_id=project.project_id)
-
-        # step2: manage items
-        texts = [ c.chunk_text for c in chunks ]
-        metadata = [ c.chunk_metadata for c in  chunks]
-        vectors = [
-            self.embedding_client.embed_text(text=text, 
-                                             document_type=DocumentTypeEnum.DOCUMENT.value)
-            for text in texts
-        ]
-
-        # step3: create collection if not exists
+        
+        # Create collection if not exists
         _ = self.vectordb_client.create_collection(
             collection_name=collection_name,
             embedding_size=self.embedding_client.embedding_size,
-            do_reset=do_reset,
+            do_reset=do_reset
         )
 
-        # step4: insert into vector db
-        _ = self.vectordb_client.insert_many(
-            collection_name=collection_name,
-            texts=texts,
-            metadata=metadata,
-            vectors=vectors,
-            record_ids=chunks_ids,
-        )
+        # Insert unique chunks
+        chunks_ids = []
+        
+        for chunk in chunks:
+            chunk_id = chunk.chunk_id
+            chunk_text = chunk.chunk_text
+            chunk_metadata = chunk.chunk_metadata
+            dense_vector = self.embedding_client.embed_text(text=chunk_text, 
+                                                      document_type=DocumentTypeEnum.DOCUMENT.value)
+            sparse_vector = list(self.bm25_model.embed([chunk_text]))[0]
+            indices = sparse_vector.indices.tolist()
+            values = sparse_vector.values.tolist()
+            sparse_vector = models.SparseVector(indices=indices,values=values)
+            
+            
+            result = self.vectordb_client.dense_search(
+                collection_name=collection_name,
+                vector=dense_vector,
+                limit=1,
+                threshold=threshold
+            )
+            
+            if result:
+                continue
+            
+            if result == False:
+                return False, 0, []
+            
+            is_inserted = self.vectordb_client.insert_one(
+                collection_name=collection_name, 
+                text=chunk_text,
+                dense_vector=dense_vector,
+                sparse_vector=sparse_vector,
+                metadata=chunk_metadata,
+                record_id=chunk_id
+            )
+            if is_inserted:
+                chunks_ids.append(chunk_id)
+        
+        inserted_items_count = len(chunks_ids)
+        
+        return True, inserted_items_count, chunks_ids
+    
 
-        return True
+    def search_vector_db_collection(self, project: Project, text: str, prefetch_limit: int=20, rrf_limit: int=5):
 
-    def search_vector_db_collection(self, project: Project, text: str, limit: int = 10,
-                                    threshold: float=0.5):
-
-        # step1: get collection name
+        # Get collection name
         collection_name = self.create_collection_name(project_id=project.project_id)
-
-        # step2: get text embedding vector
-        vector = self.embedding_client.embed_text(text=text, 
-                                                 document_type=DocumentTypeEnum.QUERY.value)
-
-        if not vector or len(vector) == 0:
+        
+        # Check if the collection existed or not
+        if not self.vectordb_client.is_collection_existed(collection_name=collection_name):
             return False
+        
+        # Get dense embedding and sparse embedding 
+        dense_vector = self.embedding_client.embed_text(text=text, 
+                                                        document_type=DocumentTypeEnum.QUERY.value)
+            
+        sparse_vector = list(self.bm25_model.embed([text]))[0]
+        indices = sparse_vector.indices.tolist()
+        values = sparse_vector.values.tolist()
+        sparse_vector = models.SparseVector(indices=indices,values=values)
 
-        # step3: do semantic search
-        results = self.vectordb_client.search_by_vector(
+        # RRF search
+        results = self.vectordb_client.rrf_search(
             collection_name=collection_name,
-            vector=vector,
-            limit=limit,
-            threshold=threshold
+            query_dense_vector=dense_vector,
+            query_sparse_vector=sparse_vector,
+            prefetch_limit=prefetch_limit,
+            rrf_limit=rrf_limit
         )
 
         if not results:
@@ -127,65 +158,7 @@ class NLPController(BaseController):
         
         return results
     
-    # async def get_chunks(self, project: Project, query: str, limit: int, threshold: float):
-        
-    #     get_crews = GetCrews()
-        
-    #     query_planning_crew = get_crews.query_planning_crew()
-    #     data_source_crew = get_crews.data_source_crew()
-    #     getting_chunks_crew = get_crews.getting_chunks_crew()
-        
-        
-    #     query_planning_crew_result = await query_planning_crew.akickoff(inputs={
-    #         "query": query
-    #     })
-        
-    #     sub_queries = query_planning_crew_result.pydantic.subtasks
-        
-    #     results = {
-    #         'sub_query': [],
-    #         'chunks': []
-    #     }
-        
-    #     for sub_query in sub_queries:        
-    #         retrieved_documents = self.search_vector_db_collection(
-    #                     project=project,
-    #                     text=sub_query,
-    #                     limit=limit,
-    #                     threshold=threshold
-    #                 )
-            
-    #         database_text_chunks = [doc.text for doc in retrieved_documents]
-    
-    #         data_source_crew_result = await data_source_crew.akickoff(inputs={
-    #                 "query": sub_query,
-    #                 "chunks": database_text_chunks
-    #             })
-            
-    #         data_source = data_source_crew_result.pydantic.data_source
 
-                
-    #         results['sub_query'].append(sub_query)
-            
-    #         if data_source == 1:
-    #             results['chunks'].append(database_text_chunks)
-                
-    #         else:
-    #             getting_chunks_crew_result = await getting_chunks_crew.akickoff(inputs={
-    #                 "query": sub_query
-    #             })
-                
-    #             new_text_chunks = getting_chunks_crew_result.pydantic.chunks
-                
-    #             if data_source == 2:
-    #                 results['chunks'].append(new_text_chunks)
-                
-    #             elif data_source == 3:
-    #                 database_text_chunks.extend(new_text_chunks)
-    #                 results['chunks'].append(database_text_chunks)
-                    
-    #     return results
-            
                 
     async def get_chunks(self, project: Project, sub_query: str, limit: int, threshold: float, verification_agent_score: float=3.0):
                 
@@ -201,8 +174,11 @@ class NLPController(BaseController):
             limit=limit,
             threshold=threshold
         )
-        
-        database_text_chunks = [doc.text for doc in retrieved_documents]
+        # added part
+        if retrieved_documents:
+            database_text_chunks = [doc.text for doc in retrieved_documents]
+        else:
+            database_text_chunks = []
     
         data_source_crew_result = await data_source_crew.akickoff(inputs={
                 "query": sub_query,
@@ -301,6 +277,8 @@ class NLPController(BaseController):
             })
                 
             sub_queries = query_planning_crew_result.pydantic.subtasks
+            
+            
             
             data_sources, total_retrieved_documents = [], []
             
