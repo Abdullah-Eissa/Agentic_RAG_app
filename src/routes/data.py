@@ -36,6 +36,7 @@ async def upload_data(request: Request, project_id: str, files: List[UploadFile]
     project_dir = project_controller.get_project_path(project_id=project.project_id)
     deleted_files = await data_controller.sync_assets(project_id=project.project_id, project_dir=project_dir, asset_model=asset_model)
 
+
     files = [f for f in files if f.filename and f.size != 0]
     if not files:
         return JSONResponse(
@@ -262,7 +263,8 @@ async def process_endpoint(request: Request, project_id: str, process_request: P
                 chunk_order=i+1,
                 chunk_project_id=project.project_id,
                 chunk_asset_id=asset_id,
-                chunk_hash=data_controller.generate_chunk_hash(chunk_text=" ".join(chunk.page_content.split()).strip().lower())
+                # chunk_hash=data_controller.generate_chunk_hash(chunk_text=" ".join(chunk.page_content.split()).strip().lower())
+                chunk_hash=data_controller.generate_chunk_hash(chunk_text=chunk.page_content)
             )
             for i, chunk in enumerate(file_chunks)
         ]

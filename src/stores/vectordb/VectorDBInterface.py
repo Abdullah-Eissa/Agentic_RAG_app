@@ -1,6 +1,8 @@
 from abc import ABC, abstractmethod
 from typing import List
 from models.db_schemes import RetrievedDocument
+from typing import List, Optional, Union, Dict, Any
+from qdrant_client import models
 
 class VectorDBInterface(ABC):
 
@@ -47,6 +49,12 @@ class VectorDBInterface(ABC):
         pass
 
     @abstractmethod
-    def search_by_vector(self, collection_name: str, vector: list, limit: int) -> List[RetrievedDocument]:
+    def dense_search(self, collection_name: str, vector: list, limit: int, threshold: float) -> List[RetrievedDocument]:
+        pass
+    
+    @abstractmethod
+    def rrf_search(self, collection_name: str, query_dense_vector: list, 
+                   query_sparse_vector: Union[models.SparseVector, Dict[str, list]],
+                   prefetch_limit: int, rrf_limit: int) -> List[RetrievedDocument]:
         pass
     
