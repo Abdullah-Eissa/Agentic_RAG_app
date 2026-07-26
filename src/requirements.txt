@@ -17,7 +17,11 @@ psycopg2==2.9.12
 langchain-community==0.4.2
 crewai==1.15.2
 crewai-tools==1.15.2
+pymongo>=4.6.0
 agentops==0.4.21
 crewai[google-genai]
 google-generativeai
 scrapegraph-py==2.1.0
+prometheus-client==0.25.0
+starlette-exporter==0.23.0
+fastapi-health==0.4.0
