@@ -51,6 +51,7 @@ async def upload_data(request: Request, project_id: str, files: List[UploadFile]
         is_valid, result_signal = data_controller.validate_uploaded_file(file=file)
         
         if not is_valid:
+            print(f"❌ VALIDATION FAILED FOR {file.filename} WITH REASON/SIGNAL: {result_signal}")
             logger.error(f"This file is not valid: {file.filename}")
             continue
         

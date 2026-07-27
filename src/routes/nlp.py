@@ -171,7 +171,7 @@ async def answer_rag(request: Request, project_id: str, search_request: SearchRe
     answer, full_prompt, chat_history, documents, answer_source, sub_queries, data_sources = await nlp_controller.answer_rag_question(
         project=project,
         query=search_request.text,
-        limit=search_request.limit,
+        limit=getattr(search_request, 'limit', 5),
         threshold=search_request.threshold,
         cache_do_reset=search_request.cache_do_reset,
         previous_chat_history=full_chat_history

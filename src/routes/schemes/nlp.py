@@ -7,6 +7,8 @@ class PushRequest(BaseModel):
 
 class SearchRequest(BaseModel):
     text: str
+    limit: Optional[int] = 5
+    threshold: Optional[float] = 0.0
     prefetch_limit: Optional[int] = 20
     rrf_limit: Optional[int] = 5
     context_aware_answer: Optional[int] = 0
