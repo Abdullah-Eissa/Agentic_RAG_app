@@ -26,8 +26,8 @@ services:
       cd /app &&
       exec uvicorn main:app --host 0.0.0.0 --port 5000
       "
-    #docker compose run --rm -w /app/models/db_schemes/minirag fastapi alembic upgrade heads
-    
+    # docker compose exec pgvector psql -U postgres -d minirag -c "DROP TABLE IF EXISTS alembic_version CASCADE;"
+    # docker compose run --rm -w /app/models/db_schemes/minirag fastapi alembic upgrade heads    
 
   # Nginx
   nginx:
