@@ -25,9 +25,12 @@ class CreateTasks:
             description='\n'.join([
                 "Analyze user's query. and determine its need more data so RAG system is needed or just a normal answer from LLM.",
                 "For example if user saying 'Hi how are you?', then there is no need to use RAG, this is a normal question.",
+                "If the user asks a query that already exists in the conversation history, then there is no need for RAG, we can get answer from conversation history."
                 "But if user asks about specific data then this needs RAG system."
                 "I will give you user's query delimited by triple backticks:",
                 '``` {query} ```',
+                "I will give you conversation history delimited by triple backticks:",
+                '``` {chat_history} ```',
                 ""
                 "Your task is to return an integer value 1 or 2.",
                 "1 means no need for RAG system, and 2 means it need RAG system."

@@ -241,11 +241,11 @@ class NLPController(BaseController):
                 project=project,
                 query=query,
                 prefetch_limit=prefetch_limit,
-                rrf_limit=rrf_limit,
+                rrf_limit=1,
                 threshold=threshold,
                 cache_do_reset=cache_do_reset
             )
-        
+        # cache
         if cache_retrieval_result and len(cache_retrieval_result) > 0:
             system_prompt = self.template_parser.get(
                 group='rag',
@@ -270,100 +270,135 @@ class NLPController(BaseController):
             answer = cache_retrieval_result[0].metadata.get('response')
             answer_source = "cache"
         
-        else:
-            
+        else: # not  cache
             conversation_history = ChatHistoryModel.get_conversation_history(
                     previous_chat_history=previous_chat_history,
                     generation_client=self.generation_client
                 )
+            
+            router_crew = self.get_crews.router_crew()
+            
+            router_crew_result = await router_crew.akickoff(inputs={
+                "query": query,
+                "chat_history": conversation_history
+            })
+            
+            router_crew_result = router_crew_result.pydantic.check_rag_needed
+            
+            if router_crew_result == 1: # talker
+                system_prompt = self.template_parser.get(
+                    group='rag',
+                    key='system_prompt',
+                )
+                chat_history = [
+                    self.generation_client.construct_prompt(
+                        prompt=system_prompt,
+                        role=self.generation_client.enums.SYSTEM.value
+                    )
+                ]
                 
-            retrieved_documents = self.search_vector_db_collection(
+                if conversation_history:
+                    chat_history.extend(conversation_history)
+                
+                footer_prompt = self.template_parser.get(
+                    group='rag', key='footer_prompt',
+                    vars={'query': query}
+                )
+                
+                full_prompt = footer_prompt
+                
+            
+            else: # reasoner
+                    
+                retrieved_documents = self.search_vector_db_collection(
+                                project=project,
+                                query=query,
+                                prefetch_limit=prefetch_limit,
+                                rrf_limit=rrf_limit,
+                                threshold=threshold
+                            )
+                        
+                query_planning_crew = self.get_crews.query_planning_crew()
+                query_planning_crew_result = await query_planning_crew.akickoff(inputs={
+                        "query": query,
+                        "chunks": str(retrieved_documents)
+                    })
+                    
+                sub_queries = query_planning_crew_result.pydantic.subtasks
+                data_sources, retrieved_documents = [], []
+                    # if condition on agents
+                    
+                if agents_on:
+                    for sub_query in sub_queries:
+                        chunks, data_source = await self.get_chunks(
+                                        project=project,
+                                        sub_query=sub_query,
+                                        prefetch_limit=prefetch_limit,
+                                        rrf_limit=rrf_limit,
+                                        threshold=threshold,
+                                        verification_agent_score=verification_agent_score,
+                                        conversation_history=conversation_history
+                                    )
+                        if not chunks or len(chunks) == 0:
+                            data_sources.append(data_source)
+                            retrieved_documents.extend(chunks)
+                
+                else:
+                    data_sources = 1
+                    for sub_query in sub_queries:
+                        chunks = self.search_vector_db_collection(
                             project=project,
-                            query=query,
+                            query=sub_query,
                             prefetch_limit=prefetch_limit,
                             rrf_limit=rrf_limit,
                             threshold=threshold
                         )
                     
-            query_planning_crew = self.get_crews.query_planning_crew()
-            query_planning_crew_result = await query_planning_crew.akickoff(inputs={
-                    "query": query,
-                    "chunks": str(retrieved_documents)
-                })
+                        if not chunks or len(chunks) == 0:
+                            data_sources.append(data_source)
+                            retrieved_documents.extend(chunks)
                 
-            sub_queries = query_planning_crew_result.pydantic.subtasks
-            data_sources, retrieved_documents = [], []
-                # if condition on agents
                 
-            if agents_on:
-                for sub_query in sub_queries:
-                    chunks, data_source = await self.get_chunks(
-                                    project=project,
-                                    sub_query=sub_query,
-                                    prefetch_limit=prefetch_limit,
-                                    rrf_limit=rrf_limit,
-                                    threshold=threshold,
-                                    verification_agent_score=verification_agent_score,
-                                    conversation_history=conversation_history
-                                )
-                    if not chunks or len(chunks) == 0:
-                        data_sources.append(data_source)
-                        retrieved_documents.extend(chunks)
-            
-            else:
-                data_sources = 1
-                for sub_query in sub_queries:
-                    chunks = self.search_vector_db_collection(
-                        project=project,
-                        query=sub_query,
-                        prefetch_limit=prefetch_limit,
-                        rrf_limit=rrf_limit,
-                        threshold=threshold
-                    )
-                
-                    if not chunks or len(chunks) == 0:
-                        data_sources.append(data_source)
-                        retrieved_documents.extend(chunks)
-            
-            
-            print(f'\ndata_sources: {data_sources}')
-            print(f'\nretrieved_documents: {retrieved_documents}')
-            system_prompt = self.template_parser.get(
-                group='rag',
-                key='system_prompt',
-            )
-            
-            document_prompts = '\n'.join([
-                    self.template_parser.get(
-                        group='rag',
-                        key='document_prompt',
-                        vars={
-                            'doc_num': idx + 1,
-                            'chunk_text': self.generation_client.process_text(doc)
-                        }
-                    )
-                    for idx, doc in enumerate(retrieved_documents)
-                ])
-            
-            documents = [f'Document: {idx+1}\n{doc}\n\n' for idx, doc in enumerate(retrieved_documents)]
-            
-            footer_prompt = self.template_parser.get(
-                group='rag', key='footer_prompt',
-                vars={'query': query}
-            )
-            
-            chat_history = [
-                self.generation_client.construct_prompt(
-                    prompt=system_prompt,
-                    role=self.generation_client.enums.SYSTEM.value
+                # reasoner part
+                system_prompt = self.template_parser.get(
+                    group='rag',
+                    key='system_prompt',
                 )
-            ]
-            
-            if conversation_history:
-                chat_history.extend(conversation_history)
-            
-            full_prompt = '\n\n'.join([document_prompts, footer_prompt])
-            
+                
+                document_prompts = '\n'.join([
+                        self.template_parser.get(
+                            group='rag',
+                            key='document_prompt',
+                            vars={
+                                'doc_num': idx + 1,
+                                'chunk_text': self.generation_client.process_text(doc)
+                            }
+                        )
+                        for idx, doc in enumerate(retrieved_documents)
+                    ])
+                
+                documents = [f'Document: {idx+1}\n{doc}\n\n' for idx, doc in enumerate(retrieved_documents)]
+                
+                footer_prompt = self.template_parser.get(
+                    group='rag', key='footer_prompt',
+                    vars={'query': query}
+                )
+                
+                chat_history = [
+                    self.generation_client.construct_prompt(
+                        prompt=system_prompt,
+                        role=self.generation_client.enums.SYSTEM.value
+                    )
+                ]
+                
+                if conversation_history:
+                    chat_history.extend(conversation_history)
+                
+                full_prompt = '\n\n'.join([document_prompts, footer_prompt])
+                
+                
+            ## =======
+                
             answer = self.generation_client.generate_text(
                 prompt=full_prompt,
                 chat_history=chat_history
@@ -376,8 +411,18 @@ class NLPController(BaseController):
                     2: 'Web search chunks',
                     3: 'Both database and web search chunks'
                 }
+            router_dict = {
+                    1: 'Talker',
+                    2: 'Reasoner',
+                }
+            
+            router_crew_result_map = router_dict[router_crew_result]
+            print(f'\nrouter_crew_result_map: {router_crew_result_map}\n')
                 
-            data_sources = [data_source_dict[el] for el in data_sources]
+            if data_sources is not None:
+                data_sources = [data_source_dict[el] for el in data_sources]
+            else:
+                data_sources = 'Talker'
                 # if the query vector doesn't exists in the cache, add the vector to the cache with the response
             cache_collection_name = self.create_collection_name(project_id='cache_' + str(project.project_id))
                 
@@ -396,11 +441,4 @@ class NLPController(BaseController):
                                                 )
             
         
-        # print(f'\n\n{answer}\n')
-        # print(f'\n\n{full_prompt}\n')
-        # print(f'\n\n{chat_history}\n')
-        # print(f'\n\n{documents}\n')
-        # print(f'\n\n{answer_source}\n')
-        # print(f'\n\n{sub_queries}\n')
-        # print(f'\n\n{data_sources}\n')
         return answer, full_prompt, chat_history, documents, answer_source, sub_queries, data_sources
