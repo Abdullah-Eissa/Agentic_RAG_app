@@ -45,6 +45,22 @@ class CreateAgents:
                 temperature=temperature
             )
         
+    def create_router_agent(self, model_id: str = None, api_key: str = None, temperature: float=0.0):
+        llm = self.get_llm(
+            model_id=model_id,
+            api_key=api_key,
+            temperature=temperature
+        )
+        
+        return Agent(
+            role="Determine if the user query needs RAG system or not.",
+            goal="Analyze user queries to know to use RAG or not.",
+            backstory="You analyze user's query and according to its meaning determine its need RAG system or just normal answer.",
+            verbose=False,
+            allow_delegation=False,
+            llm=llm
+        )
+        
  
     def create_query_planning_agent(self, model_id: str = None, api_key: str = None, temperature: float=0.0):
     
@@ -94,6 +110,7 @@ class CreateAgents:
                 "1. Getting answer from my database.",
                 "2. Getting answer from Web search.",
                 "3. Getting answer from both my database and web search.",
+                # "4. Getting answer from conversation history."
             ]),
             llm=llm,
             verbose=False

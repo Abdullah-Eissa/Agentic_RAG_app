@@ -1,12 +1,12 @@
 {
   "reranked_output": [
     {
-      "chunk": "بدأ مسيرته في صفوف الناشئين في نادي المقاولون العرب حتى تم تصعيده إلى الفريق الأول، ثم اتجه للاحتراف في أوروبا وانضم لنادي بازل السويسري وتشيلسي الإنجليزي وفيورنتينا وروما الإيطاليين وناديه الحالي ليفربول الإنجليزي. حقق صلاح مع ناديه الأوروبي الأول بازل العديد من الألقاب، فحصل معه على لقب دوري",
+      "chunk": "Mohamed Salah Hamed Mahrous Ghaly (born 15 June 1992) is an Egyptian footballer who plays as a right winger for Liverpool in the English Premier League and the Egyptian national team. He is considered one of the most prominent Arab and African players, having won numerous awards, most notably the",
       "score": 5.0
     },
     {
-      "chunk": "محمد صلاح لاعب كرة مصري ولاد في نجريج بسيون في محافظة الغربية",
-      "score": 1.0
+      "chunk": "In 2017, he joined Liverpool for a fee of €42 million plus €8 million in add-ons. He then became the most expensive Arab player.",
+      "score": 3.0
     }
   ]
 }

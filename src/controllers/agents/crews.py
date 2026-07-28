@@ -15,7 +15,17 @@ class GetCrews:
         self.structured_agent = None
         self.retrieval_agent = None
         self.verification_agent = None
+        self.router_agent = None
         
+        
+    # Set Agents
+    def set_router_agent(self, model_id: str=None, api_key: str=None, temperature: float = 0.0):
+        
+        self.router_agent = self.create_agents.create_router_agent(
+            model_id=model_id,
+            api_key=api_key,
+            temperature=temperature
+        )
         
     # Set Agents
     def set_query_planning_agent(self, model_id: str=None, api_key: str=None, temperature: float = 0.0):
@@ -61,6 +71,20 @@ class GetCrews:
         )
         
     
+    def router_crew(self):
+        
+        if self.router_agent is None:
+            self.set_router_agent()
+            
+        self.router_task = self.create_tasks.create_router_task(router_agent=self.router_agent)
+        
+        return Crew(
+            agents=[self.router_agent],
+            tasks=[self.router_task],
+            process=Process.sequential
+        )
+        
+    
     def query_planning_crew(self):
         
         if self.query_planning_agent is None:
@@ -70,8 +94,8 @@ class GetCrews:
         
         
         return Crew(
-            agents=[self.query_planning_agent,],
-            tasks=[self.query_planning_task,],
+            agents=[self.query_planning_agent],
+            tasks=[self.query_planning_task],
             process=Process.sequential
         )
         

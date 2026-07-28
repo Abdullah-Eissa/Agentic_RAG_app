@@ -1,5 +1,12 @@
 from pydantic import BaseModel, Field
-from typing import List
+from typing import List, Optional
+
+class RouterOutput(BaseModel):
+    check_rag_needed: int = Field(..., description="\n".join([
+        "An integer value of 1 or 2",
+        "1: means the answer come from an LLM with no need for extra data or RAG systems.",
+        "2: means the answer should come from RAG system and extra data needed."
+    ]))
 
 class SubTasks(BaseModel):
     subtasks: List[str] = Field(..., title='Decomposed user query',
@@ -15,6 +22,7 @@ class DataSource(BaseModel):
                                     '1. Our database chunks.',
                                     '2. Web search.',
                                     '3. Both our database chunks and web search.'
+                                    # "4. Getting answer from conversation history.",
                                     ])
                                 )
     

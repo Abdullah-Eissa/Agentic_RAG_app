@@ -193,7 +193,7 @@ class QdrantDBProvider(VectorDBInterface):
         
     def rrf_search(self, collection_name: str, query_dense_vector: list,
                         query_sparse_vector: Union[models.SparseVector, Dict[str, list]],
-                        prefetch_limit: int = 20, rrf_limit: int = 5):
+                        prefetch_limit: int = 20, rrf_limit: int = 5, threshold: float=0.0):
         
         """
         Executes Dense Semantic Search and BM25 Sparse Search concurrently on the server
@@ -228,7 +228,8 @@ class QdrantDBProvider(VectorDBInterface):
                 )
             ],
             query=models.FusionQuery(fusion=models.Fusion.RRF),
-            limit=rrf_limit # takes the top 20 dense and top 20 sparce and calculate their RRF and get {limit} results 
+            limit=rrf_limit, # takes the top 20 dense and top 20 sparce and calculate their RRF and get {limit} results 
+            score_threshold=threshold
         )
 
         if len(results.points) == 0:
